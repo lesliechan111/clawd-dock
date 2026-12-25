@@ -1,5 +1,4 @@
 import AppKit
-import WebKit
 import CoreLocation
 import ServiceManagement
 
@@ -95,16 +94,39 @@ final class WeatherService: NSObject, CLLocationManagerDelegate {
 
 // MARK: - 程序坞几何
 
-struct DockInfo: Equatable { var screen = NSRect.zero; var x: CGFloat = 0, w: CGFloat = 0, top: CGFloat = 0, tile: CGFloat = 48, large: CGFloat = 48; var bottom = true, mag = false }
+struct DockInfo: Equatable { var screen = NSRect.zero; var x: CGFloat = 0, w: CGFloat = 0, top: CGFloat = 0, tile: CGFloat = 48, large: CGFloat = 48; var bottom = true, mag = false, tucked = false, hidden = false } // tucked：程序坞自动隐藏、正收着；hidden：Clawd 也跟着藏
 
 enum Dock {
     // 系统自带接口，直接给出程序坞的矩形和图标大小，拖动调整时也能随时读，不需要权限
     private static let h = dlopen(nil, RTLD_LAZY)
     private static let sizeFn = dlsym(h, "CoreDockGetTileSize").map { unsafeBitCast($0, to: (@convention(c) () -> Float).self) }
     private static let rectFn = dlsym(h, "CoreDockGetRect").map { unsafeBitCast($0, to: (@convention(c) (UnsafeMutablePointer<CGRect>) -> Void).self) }
+    private static let hideFn = dlsym(h, "CoreDockGetAutoHideEnabled").map { unsafeBitCast($0, to: (@convention(c) () -> Bool).self) }
+    /// 调试：CLAWD_FAKEHIDE=文件 时模拟自动隐藏，鼠标坐标也从文件读（内容如 900,1），不改系统设置、不动真鼠标
+    static let fakeHide = ProcessInfo.processInfo.environment["CLAWD_FAKEHIDE"]
+    static var mouse: NSPoint {
+        guard let f = fakeHide else { return NSEvent.mouseLocation }
+        let v = ((try? String(contentsOfFile: f, encoding: .utf8)) ?? "").split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        return v.count == 2 ? NSPoint(x: v[0], y: v[1]) : NSPoint(x: 600, y: 700)
+    }
+    private static func raw() -> CGRect? { guard let rectFn else { return nil }; var r = CGRect.zero; rectFn(&r); if fakeHide != nil { r.origin.y += r.height; r.size.height = 0 }; return r }
+    /// 开了“自动隐藏程序坞”。这时系统给出的矩形高度一直是 0，鼠标唤出后也不会变，但左右位置和宽度仍然准确
+    static func autoHides() -> Bool { fakeHide != nil || (hideFn?() == true && (raw()?.height ?? 99) <= 8) }
+    static var revealed = false // 自动隐藏的程序坞这会儿是否弹出，由 poll 按鼠标位置判断
+    static var delay: Double { (UserDefaults(suiteName: "com.apple.dock")?.object(forKey: "autohide-delay") as? NSNumber)?.doubleValue ?? 0.2 }
     static func liveTile() -> CGFloat? { sizeFn.map { 16 + 112 * CGFloat($0()) } }
-    static func liveRect() -> CGRect? { guard let rectFn else { return nil }; var r = CGRect.zero; rectFn(&r); return r.width > 60 && r.height > 8 ? r : nil }
+    static func liveRect() -> CGRect? {
+        guard var r = raw(), r.width > 60 else { return nil }
+        if r.height <= 8, autoHides(), let t = liveTile() { r = CGRect(x: r.minX, y: r.maxY - t - 20, width: r.width, height: t + 20) } // 弹出后的高度 = 图标 + 20
+        return r.height > 8 ? r : nil
+    }
     static func read() -> DockInfo {
+        var i = shown(); guard i.bottom, autoHides(), !revealed else { return i }
+        i.tucked = true; i.hidden = UserDefaults.standard.bool(forKey: "hideWithDock")
+        if !i.hidden { i.top = 4 } // 程序坞收着时站在屏幕底边
+        return i
+    }
+    private static func shown() -> DockInfo {
         let p = UserDefaults(suiteName: "com.apple.dock"); p?.synchronize()
         var i = DockInfo()
         i.bottom = (p?.string(forKey: "orientation") ?? "bottom") == "bottom"
@@ -142,27 +164,25 @@ final class HitView: NSView {
 final class Panel: NSPanel { override var canBecomeKey: Bool { false }; override var canBecomeMain: Bool { false }
     override func constrainFrameRect(_ r: NSRect, to s: NSScreen?) -> NSRect { r } }
 
-final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate, NSMenuDelegate {
-    static let scenes: [(String, String)] = [("sunny", "☀️ 晴 · 沙滩"), ("night", "🌙 晴夜 · 露营"), ("cloudy", "⛅️ 多云 · 草地"), ("rain", "🌧 雨 · 水洼"), ("thunder", "⛈ 雷雨 · 避雷针"), ("snow", "❄️ 雪 · 圣诞"), ("wind", "🍂 大风 · 秋叶"), ("fog", "🌫 雾 · 路灯")]
+final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    static let scenes: [(String, String)] = [("sunny", "☀️ 晴 · 沙滩"), ("night", "🌙 晴夜 · 露营"), ("cloudy", "⛅️ 多云 · 草地"), ("rain", "🌧️ 雨 · 水洼"), ("thunder", "⛈️ 雷雨 · 避雷针"), ("snow", "❄️ 雪 · 圣诞"), ("wind", "🍂 大风 · 秋叶"), ("fog", "🌫️ 雾 · 路灯")]
     let d = UserDefaults.standard, H: CGFloat = 300
-    var panel: Panel!, web: WKWebView!, item: NSStatusItem!, dock = DockInfo(), ready = false
+    var panel: Panel!, stage: Stage!, item: NSStatusItem!, dock = DockInfo(), ready = false
     let weather = WeatherService(); var now: Weather?, status = "正在获取天气…"
     var lastMouse = NSPoint(x: -1, y: -1), inDock = false, tick = 0, paused = false, asleep = false, dragging = false, full = false, pinned = false, shown = false
     var resizing = false
 
     func applicationDidFinishLaunching(_ n: Notification) {
         d.register(defaults: ["u": 3.0, "fx": 1.0, "clicks": true, "mode": "auto"])
-        let c = WKWebViewConfiguration(); c.userContentController.add(self, name: "clawd"); c.preferences.inactiveSchedulingPolicy = .none; Self.unlock120(c.preferences)
-        web = WKWebView(frame: .zero, configuration: c); web.setValue(false, forKey: "drawsBackground"); web.navigationDelegate = self
         panel = Panel(contentRect: NSRect(x: 0, y: 0, width: 900, height: H), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = false; panel.ignoresMouseEvents = true
         panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) + 1)
         panel.animationBehavior = .none; panel.collectionBehavior = [.stationary, .ignoresCycle]; panel.hidesOnDeactivate = false; panel.isReleasedWhenClosed = false
-        let root = NSView(), hit = HitView(); root.addSubview(web); root.addSubview(hit); panel.contentView = root
-        for v in [web!, hit] as [NSView] { v.autoresizingMask = [.width, .height]; v.frame = root.bounds }
+        stage = Stage(Bundle.main.resourceURL!.appendingPathComponent("web"))
+        let root = NSView(), hit = HitView(); root.addSubview(stage.view); root.addSubview(hit); panel.contentView = root
+        for v in [stage.view, hit] as [NSView] { v.autoresizingMask = [.width, .height]; v.frame = root.bounds }
         hit.on = { [weak self] k, p in self?.dragging = k == "down"; self?.sendMouse(k, p) }
-        let dir = Bundle.main.resourceURL!.appendingPathComponent("web")
-        web.loadFileURL(dir.appendingPathComponent("index.html"), allowingReadAccessTo: dir)
+        stage.onMessage = { [weak self] in self?.message($0) }
 
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength); item.button?.image = Self.icon()
         let m = NSMenu(); m.delegate = self; m.autoenablesItems = false; item.menu = m
@@ -177,7 +197,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         pollRate(fast: false)
         add(Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.checkFull() })
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in self?.pinSpaces(); self?.checkFull() }
-        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.layout() }
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.stage.screenChanged(); self?.layout() }
         NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] _ in self?.clickThrough() }
         let w = NSWorkspace.shared.notificationCenter
         for (nm, z) in [(NSWorkspace.screensDidSleepNotification, true), (NSWorkspace.screensDidWakeNotification, false), (NSWorkspace.sessionDidResignActiveNotification, true), (NSWorkspace.sessionDidBecomeActiveNotification, false)] {
@@ -185,13 +205,11 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         }
     }
     func add(_ t: Timer) { RunLoop.main.add(t, forMode: .common) }
-    func js(_ s: String) { if ready { web.evaluateJavaScript(s + ";0", completionHandler: nil) } }
-    func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
-        guard let b = m.body as? [String: Any] else { return }
+    func js(_ s: String) { if ready { stage.js(s + ";0") } }
+    func message(_ b: [String: Any]) {
         if b["ready"] != nil { ready = true; checkFull(); layout(force: true); applyPause(); snapshotIfAsked() }
         if let h = b["hit"] as? Bool { panel.ignoresMouseEvents = !h } // 只有碰到 Clawd 或道具时才接住鼠标，其余全部穿透
     }
-    func webViewWebContentProcessDidTerminate(_ w: WKWebView) { ready = false; w.reload() }
 
     // 位置
     func layout(force: Bool = false) {
@@ -201,7 +219,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         // 窗口固定和屏幕同宽：调整程序坞大小时窗口不动，只有里面的画面在动
         let f = NSRect(x: i.screen.minX, y: i.screen.minY, width: i.screen.width, height: H)
         if panel.frame != f { panel.setFrame(f, display: true) }
-        if !was.bottom || was.screen != i.screen { applyPause() }
+        if !was.bottom || was.screen != i.screen || was.hidden != i.hidden { applyPause() }
         push()
     }
     /// 只待在普通桌面上，不进全屏空间：切换时不会有残影，回来时已经在原位
@@ -226,9 +244,10 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     }
     func poll() {
         guard ready, !paused, !asleep, !full else { return }; tick += 1
-        let p = NSEvent.mouseLocation, s = dock.screen
+        trackReveal(); if dock.hidden { pollRate(fast: false); return }
+        let p = Dock.mouse, s = dock.screen
         let reach = inDock ? max(dock.top, dock.mag ? dock.large + 12 : 0) : dock.top - 2, pad: CGFloat = inDock ? 8 : 0
-        let was = inDock; inDock = !dragging && !resizing && p.y >= s.minY - 1 && p.y < s.minY + reach && p.x > dock.x - pad && p.x < dock.x + dock.w + pad
+        let was = inDock; inDock = !dragging && !resizing && !dock.tucked && p.y >= s.minY - 1 && p.y < s.minY + reach && p.x > dock.x - pad && p.x < dock.x + dock.w + pad
         let near = p.x > dock.x - 260 && p.x < dock.x + dock.w + 260 && p.y >= s.minY - 1 && p.y < s.minY + dock.top + 170; pollRate(fast: near || dragging)
         // 正在拖分隔线调大小：每次采样都跟上，期间系统也不放大图标
         let pressed = NSEvent.pressedMouseButtons & 1 == 1
@@ -238,28 +257,50 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         if !near, !was, tick % 2 != 0 { return } // 鼠标在远处时只需要让眼睛跟着转
         lastMouse = p; sendMouse("move", p)
     }
+    /// 自动隐藏的程序坞：碰到屏幕底边就弹出，离开程序坞范围就收起。系统不会告诉我们，只能照同样的规则判断
+    var edgeSince: Date?, awaySince: Date?
+    func trackReveal() {
+        guard dock.bottom else { return }
+        let auto = Dock.autoHides(), p = Dock.mouse, s = dock.screen, now = Date()
+        if !auto { Dock.revealed = false; edgeSince = nil; awaySince = nil }
+        else if !Dock.revealed {
+            if p.x >= s.minX, p.x <= s.maxX, p.y <= s.minY + 2, p.y >= s.minY - 1 {
+                if edgeSince == nil { edgeSince = now }
+                if now.timeIntervalSince(edgeSince!) >= Dock.delay { Dock.revealed = true; awaySince = nil }
+            } else { edgeSince = nil }
+        } else {
+            let on = p.y < s.minY + (inDock && dock.mag ? max(dock.top, dock.large + 12) : dock.top + 4) && p.x >= s.minX && p.x <= s.maxX
+            if on || d.bool(forKey: "hideWithDock") && (dragging || panel.frame.contains(p) && !panel.ignoresMouseEvents) { awaySince = nil } // 正在和 Clawd 玩时先不收
+            else if awaySince == nil { awaySince = now }
+            else if now.timeIntervalSince(awaySince!) > 0.15 { Dock.revealed = false; edgeSince = nil }
+        }
+        if (auto && !Dock.revealed) != dock.tucked { inDock = false; layout() }
+    }
     func clickThrough() {
-        guard d.bool(forKey: "clicks"), ready, !paused, !full, !inDock else { return }
-        let p = NSEvent.mouseLocation, y = p.y - dock.screen.minY
+        guard d.bool(forKey: "clicks"), ready, !paused, !full, !dock.hidden, !inDock else { return }
+        let p = Dock.mouse, y = p.y - dock.screen.minY
         guard y > dock.top - 4, y < dock.top + 140, p.x > dock.x - 40, p.x < dock.x + dock.w + 40 else { return }
         sendMouse("down", p); js("Clawd.up()")
     }
     /// 全屏时躲起来，退出全屏再回来
     func checkFull() {
         guard !asleep, ready, let sc = NSScreen.screens.first(where: { $0.frame == dock.screen }) ?? NSScreen.screens.first else { return }
-        let f = FullScreen.active(sc); if f == full { return }; full = f
+        let f = Dock.fakeHide == nil && FullScreen.active(sc); if f == full { return }; full = f
         if f { if dragging { dragging = false; js("Clawd.up()") }; inDock = false; js("Clawd.mouse(-999,-999,false)") }
         applyPause(); if !f { layout() }
     }
     func applyPause() {
-        js("Clawd.pause(\(paused || asleep || full))")
+        js("Clawd.pause(\(paused || asleep || full || dock.hidden))")
         if full { panel.ignoresMouseEvents = true }
         // 系统全屏时窗口本来就不在那个空间里，留在桌面上即可；只有无边框全屏才需要真的藏起来
         let native = full && NSScreen.screens.first { $0.frame == dock.screen }.map(FullScreen.space) == true
         if paused || !dock.bottom || (full && !native) { panel.ignoresMouseEvents = true; panel.orderOut(nil); shown = false; return }
+        let fresh = !shown || panel.alphaValue == 0 && !dock.hidden
         if !shown { panel.alphaValue = 0; panel.orderFrontRegardless(); shown = true; pinSpaces() }
         if full, !pinned { panel.orderOut(nil); shown = false } // 挂不上桌面空间时退回收起
-        panel.alphaValue = 1
+        // 随程序坞藏起时只变透明、不收窗口，再弹出时可以立刻接上
+        if dock.hidden { panel.ignoresMouseEvents = true; panel.alphaValue = 0; return }
+        if fresh { NSAnimationContext.runAnimationGroup { $0.duration = 0.22; panel.animator().alphaValue = 1 } } else if panel.alphaValue == 0 { panel.alphaValue = 1 } // 跟着程序坞一起淡入
     }
 
     // MARK: 菜单
@@ -278,15 +319,17 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         let z = subm("Clawd 大小"); for (t, v) in [("小", 2.0), ("中", 3.0), ("大", 4.0)] { it(t, #selector(setU), v, on: d.double(forKey: "u") == v, to: z) }
         let f = subm("特效数量"); for (t, v) in [("少", 0.5), ("标准", 1.0), ("多", 1.8)] { it(t, #selector(setFx), v, on: d.double(forKey: "fx") == v, to: f) }
         it("点击程序坞上方时放特效", #selector(toggleClicks), on: d.bool(forKey: "clicks"))
+        it("随 Dock 隐藏", #selector(toggleHide), on: d.bool(forKey: "hideWithDock"))
         it("召唤小 Clawd", #selector(mini))
         m.addItem(.separator())
         it("登录时启动", #selector(toggleLogin), on: SMAppService.mainApp.status == .enabled)
-        it(paused ? "继续" : "暂停", #selector(togglePause)); it("退出", #selector(quit))
+        it(paused ? "显示 Clawd" : "隐藏 Clawd", #selector(togglePause)); it("退出", #selector(quit))
     }
     @objc func setMode(_ i: NSMenuItem) { d.set(i.representedObject, forKey: "mode"); push() }
     @objc func setU(_ i: NSMenuItem) { d.set(i.representedObject, forKey: "u"); push() }
     @objc func setFx(_ i: NSMenuItem) { d.set(i.representedObject, forKey: "fx"); push() }
     @objc func toggleClicks() { d.set(!d.bool(forKey: "clicks"), forKey: "clicks") }
+    @objc func toggleHide() { d.set(!d.bool(forKey: "hideWithDock"), forKey: "hideWithDock"); layout(force: true) }
     @objc func refresh() { weather.refresh() }
     @objc func locate() { NSApp.activate(ignoringOtherApps: true); weather.useLocation() }
     @objc func mini() { js("Clawd.mini()") }
@@ -303,15 +346,6 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         let q = t.stringValue
         weather.search(q) { ok in if !ok { let e = NSAlert(); e.messageText = "没找到「\(q)」"; e.informativeText = "换个写法试试，或检查网络。"; NSApp.activate(ignoringOtherApps: true); e.runModal() } }
     }
-    /// WebKit 默认把动画限制在 60 帧，关掉后可以跟上 ProMotion 屏幕；系统不支持时保持默认
-    static func unlock120(_ p: WKPreferences) {
-        let list = NSSelectorFromString("_features"), set = NSSelectorFromString("_setEnabled:forFeature:")
-        guard (WKPreferences.self as AnyObject).responds(to: list), p.responds(to: set),
-              let fs = (WKPreferences.self as AnyObject).perform(list)?.takeUnretainedValue() as? [NSObject],
-              let f = fs.first(where: { $0.responds(to: NSSelectorFromString("key")) && $0.value(forKey: "key") as? String == "PreferPageRenderingUpdatesNear60FPSEnabled" }) else { return }
-        typealias Fn = @convention(c) (AnyObject, Selector, Bool, AnyObject) -> Void
-        unsafeBitCast(p.method(for: set), to: Fn.self)(p, set, false, f)
-    }
     static func icon() -> NSImage {
         let i = NSImage(size: NSSize(width: 18, height: 12), flipped: true) { _ in
             NSColor.black.setFill()
@@ -320,16 +354,14 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             NSRect(x: 5, y: 3, width: 1, height: 2).fill(); NSRect(x: 12, y: 3, width: 1, height: 2).fill(); return true }
         i.isTemplate = true; return i
     }
-    /// 调试：CLAWD_SNAPSHOT=路径 时每 2 秒导出一帧画面和位置信息；CLAWD_LOG 只导出文字
+    /// 调试：CLAWD_SNAPSHOT=路径 时每 2 秒导出一帧画面和位置信息；CLAWD_LOG 只导出文字，每 0.25 秒一次
     func snapshotIfAsked() {
         let env = ProcessInfo.processInfo.environment; guard let p = env["CLAWD_SNAPSHOT"] ?? env["CLAWD_LOG"] else { return }
-        add(Timer(timeInterval: 2, repeats: true) { _ in
-            self.web.evaluateJavaScript("JSON.stringify(Clawd.state())") { r, _ in
-                let s = "full=\(self.full) pinned=\(self.pinned) visible=\(self.panel.isVisible) panel=\(self.panel.frame) dock=\(self.dock) weather=\(String(describing: self.now)) city=\(self.weather.city) status=\(self.status) js=\(r ?? "nil")"
-                try? s.write(toFile: p + ".txt", atomically: true, encoding: .utf8) }
-            if env["CLAWD_SNAPSHOT"] == nil { return }
-            self.web.takeSnapshot(with: nil) { i, _ in
-                if let t = i?.tiffRepresentation, let b = NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:]) { try? b.write(to: URL(fileURLWithPath: p + ".png")) } }
+        add(Timer(timeInterval: env["CLAWD_SNAPSHOT"] == nil ? 0.25 : 2, repeats: true) { _ in
+            let r = self.stage.js("JSON.stringify(Clawd.state())")
+            let s = "hidden=\(self.dock.hidden) full=\(self.full) pinned=\(self.pinned) visible=\(self.panel.isVisible) alpha=\(self.panel.alphaValue) inDock=\(self.inDock) panel=\(self.panel.frame) dock=\(self.dock) weather=\(String(describing: self.now)) city=\(self.weather.city) status=\(self.status) js=\(r ?? "nil") layer=\(self.stage.layer.status.rawValue) error=\(self.stage.lastError)"
+            try? s.write(toFile: p + ".txt", atomically: true, encoding: .utf8)
+            if env["CLAWD_SNAPSHOT"] != nil, let i = self.stage.snapshot() { try? NSBitmapImageRep(cgImage: i).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: p + ".png")) }
         })
     }
 }

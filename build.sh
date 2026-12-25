@@ -9,7 +9,8 @@ swiftc -O -swift-version 5 -target arm64-apple-macosx14.0 Sources/*.swift -o "$T
 swiftc -O -swift-version 5 -target x86_64-apple-macosx14.0 Sources/*.swift -o "$T/intel" & B=$!
 wait $A; wait $B
 lipo -create "$T/arm" "$T/intel" -output "$BIN"
-cp web/index.html web/art.js web/engine.js web/demo.js "$APP/Contents/Resources/web/"
+cp web/canvas.js web/art.js web/engine.js "$APP/Contents/Resources/web/"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/"
 cat > "$APP/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -17,9 +18,10 @@ cat > "$APP/Contents/Info.plist" <<P
 <key>CFBundleIdentifier</key><string>local.clawd.dock</string>
 <key>CFBundleName</key><string>Clawd Dock</string>
 <key>CFBundleExecutable</key><string>ClawdDock</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.0</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>1.0.1</string>
+<key>CFBundleVersion</key><string>2</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 <key>NSLocationUsageDescription</key><string>用来获取你所在地的天气，让 Clawd 换上合适的装扮。</string>

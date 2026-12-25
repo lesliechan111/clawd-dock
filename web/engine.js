@@ -12,7 +12,7 @@ let P=1.5, S, t=0, paused=false, hoverV=0;
 const mouse={x:-999,y:-999,px:-999,py:-999,vx:0,vy:0,inDock:false,near:false,down:false,still:0};
 let hover=0, hoverX=0;           // 程序坞放大程度
 let parts=[], props=[], balls=[], minis=[], clouds=[], flies=[], bolts=[], land=[], ripples=[];
-let flash=0, shake=0, gust=0, fogHoles=[], hitNow=null, spawnAcc=0;
+let flash=0, flashX=0, hot=0, shake=0, gust=0, fogHoles=[], hitNow=null, spawnAcc=0;
 const art={}; const A=(k,...a)=>art[k+a]??=typeof ART[k]==='function'?ART[k](...a):ART[k];
 
 // —— 场景 ——
@@ -249,7 +249,7 @@ function leaf(x,y,vx=R(40,110),vy=R(-20,25)){add({x,y,vx,vy,g:26,drag:.4,life:R(
 function zap(x,y){ // 闪电：从云里劈到 (x,y)
   const y0=Math.max(18,cfg.H-cfg.top-150),pts=[[x+R(-40,40),y0]];const n=9;for(let i=1;i<=n;i++)pts.push([lerp(pts[0][0],x,i/n)+(i<n?R(-13,13):0),lerp(y0,y,i/n)]);
   const br=[];for(let i=3;i<7;i+=2){let[a,b]=pts[i];const q=[[a,b]];for(let j=0;j<3;j++)q.push([a+=R(-16,16),b+=R(6,14)]);br.push(q)}
-  bolts.push({pts,br,l:.32});flash=1;shake=3;burst(x,y,16,COL.thunder,130);
+  bolts.push({pts,br,l:.32});flash=1;flashX=x;shake=3;burst(x,y,16,COL.thunder,130);hot=Math.max(hot,t+.9);
   for(const c of[crab,...minis])if(Math.abs(c.x-x)<48){c.xray=.9;c.st='idle';c.tm=1.2;hop(c,230)}else if(!c.held)hop(c,110);
 }
 const SKY=95; // 雪花从程序坞上方多高开始飘
@@ -368,13 +368,14 @@ function drawParts(dt){
     else if(k==='heart'){['.a.a.','aaaaa','aaaaa','.aaa.','..a..'].forEach((r,j)=>[...r].forEach((q,i)=>q==='a'&&ctx.fillRect(p.x+(i-2.5)*P+Math.sin(p.life*5)*2,p.y+(j-2)*P,P+.2,P+.2)))}
     else if(k==='z'){['aaaa','..a.','.a..','aaaa'].forEach((r,j)=>[...r].forEach((q,i)=>q==='a'&&ctx.fillRect(p.x+i*P,p.y+j*P,P+.2,P+.2)))}
     else if(k==='ring'){const r=(1-p.life/p.max)*p.s;ctx.fillStyle=p.c;for(let i=0;i<22;i++){const a=i/22*TAU;ctx.fillRect(p.x+Math.cos(a)*r,p.y+Math.sin(a)*r,P,P)}}
-    else if(k==='throw'){spr(A('snowball'),p.x,p.y,{mid:1,sx:.55,sy:.55});if(p.life<.06){burst(p.x,p.y,24,COL.snow,130);add({x:p.x,y:p.y,life:.4,k:'ring',s:30,c:'#b9d2ee'})}}
+    else if(k==='throw'){spr(A('snowball'),p.x,p.y,{mid:1,sx:.55,sy:.55});if(p.life<.06){hot=Math.max(hot,t+.9);burst(p.x,p.y,24,COL.snow,130);add({x:p.x,y:p.y,life:.4,k:'ring',s:30,c:'#b9d2ee'})}}
     return p.x>-60&&p.x<cfg.W+80&&p.y<cfg.H+10;
   });ctx.globalAlpha=1;
 }
 function drawBolts(dt){
   flash=Math.max(0,flash-dt*3.4);
-  if(flash>0)glow(cfg.dockX+cfg.dockW/2,cfg.H-cfg.top-60,cfg.dockW*.5,'205,220,255',flash*.42);
+  if(flash>0){ // 只照亮落雷附近，并且整团都在画布内：范围小、没有硬边，也不和系统的窗口动画抢资源
+    const y=cfg.H-cfg.top-60,r=Math.min(190,y,Math.max(50,Math.min(flashX-cvX,cvX+cvW-flashX)));glow(flashX,y,r,'205,220,255',flash*.5)}
   bolts=bolts.filter(b=>(b.l-=dt)>0);
   for(const b of bolts){if(Math.floor(b.l*30)%3===0)continue;for(const[w,c]of[[7,'rgba(150,185,255,.4)'],[3,'#ffe45c'],[1.4,'#fff']]){ctx.strokeStyle=c;ctx.lineWidth=w;ctx.lineJoin='miter';for(const q of[b.pts,...b.br]){ctx.beginPath();q.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.stroke()}}}
 }
@@ -411,6 +412,10 @@ function clickSky(x,y){
 }
 let grab=null,downAt=0,downX=0,downY=0,lastClick=0;
 function down(x,y){
+  const n=new Set(parts);press(x,y);
+  let l=.9;for(const p of parts)if(!n.has(p))l=Math.max(l,p.life);hot=Math.max(hot,t+Math.min(l,2.5)); // 特效播完之前保持满帧，中途降帧会像卡了一下
+}
+function press(x,y){
   mouse.x=x;mouse.y=y;mouse.down=true;mouse.still=0;const h=hit(x,y);downAt=t;downX=x;downY=y;
   if(!h){if(y<edge(x)-1||!inside(x))clickSky(x,y);return}
   if(h.sun){burst(...sunPos,30,COL[cfg.scene],150,{g:0});crab.happy=2;return}
@@ -433,7 +438,7 @@ function frame(dt){
   {const w=21,to=mouse.inDock&&cfg.mag?1:0,e=hover-to,q=(hoverV+w*e)*dt,k=Math.exp(-w*dt);hoverV=(hoverV-w*q)*k;hover=to+(e+q)*k;
     if(!to&&hover<.0005&&Math.abs(hoverV)<.01)hover=hoverV=0}
   if(mouse.inDock)hoverX=hover<.03?mouse.x:lerp(hoverX,mouse.x,1-Math.exp(-dt*70));
-  {const k=1-Math.exp(-dt*45);for(const q of GK)if(goal[q]!==undefined){const e=goal[q]-cfg[q];cfg[q]=Math.abs(e)<.05?goal[q]:cfg[q]+e*k}}
+  {for(const q of GK)if(goal[q]!==undefined){const k=1-Math.exp(-dt*(glide&&q==='top'?14:45)),e=goal[q]-cfg[q];if(q==='top'&&!e)glide=false;cfg[q]=Math.abs(e)<.05?goal[q]:cfg[q]+e*k}}
   const riders=[crab,...minis,...balls];for(const o of riders)o.k0=!o.held&&inside(o.x)&&o.y>gy(o.x)-3?xt(o.x):null;
   ledge();for(const o of riders)if(o.k0!=null)o.x=tx(o.k0);
   if(grab&&!grab.held&&Math.hypot(mouse.x-downX,mouse.y-downY)>5)grab.held=true;
@@ -444,7 +449,7 @@ function frame(dt){
   if(!h||!('k'in h))lastP=null;else if(h!==lastP&&h.wv!==undefined){lastP=h;h.wv+=2.5}
   mouseFx(dt);
   fit();ctx.setTransform(DPR,0,0,DPR,-cvX*DPR,0);ctx.clearRect(cvX,0,cvW,cfg.H);ctx.imageSmoothingEnabled=false;
-  shake=Math.max(0,shake-dt*9);if(shake)ctx.translate(R(-shake,shake)*.5,R(-shake,shake)*.5);
+  shake=Math.max(0,shake-dt*9);if(shake)ctx.translate(0,Math.sin(t*55)*shake*.4); // 顺滑地震一下；逐帧随机抖看起来像卡顿
   sky(dt);weather(dt);
   for(const p of props)drawProp(p,dt);
   for(const b of balls)stepBall(b,dt);
@@ -457,7 +462,7 @@ let lastP=null,DPR=0,last=0;
 // 开销主要来自每一帧的上屏，而不是绘制，所以没人理它时要少出帧：先降到约 24 帧，45 秒后约 15 帧
 let fps=0,fpsN=0,fpsT=0,raf=0,nap=0,away=0;
 const wake=()=>{if(nap){clearTimeout(nap);nap=0}if(!raf)raf=requestAnimationFrame(loop)};
-const busy=()=>(mouse.near||mouse.inDock)&&mouse.still<.6||Math.abs(hoverV)>.01||geoMoving()||crab.air||crab.held||flash>0||minis.some(m=>m.air||m.held)||balls.some(b=>b.held||Math.abs(b.vx)>30||b.vy);
+const busy=()=>(mouse.near||mouse.inDock)&&mouse.still<.6||Math.abs(hoverV)>.01||geoMoving()||crab.air||crab.held||flash>0||t<hot||minis.some(m=>m.air||m.held)||balls.some(b=>b.held||Math.abs(b.vx)>30||b.vy);
 function loop(n){
   raf=0;if(paused||!S){last=0;return} // 恢复时由 wake 重新启动
   const dt=last?clamp((n-last)/1000,.001,.04):.016;last=n;frame(dt);away=busy()||mouse.near?0:away+dt;
@@ -481,13 +486,13 @@ function build(){
   clouds=S.clouds?Array.from({length:S.clouds[3]},(_,i)=>({x:cfg.dockX+(i+.5)*cfg.dockW/S.clouds[3]+R(-12,12),y:base-104-R(0,22),base,v:R(3,8),z:R(.8,1.15),b:R(9),p:0})):[];
   flies=cfg.scene==='night'?Array.from({length:9},(_,i)=>({x:tx(R()),y:base-30,hx:tx((i+.5)/9),b:R(TAU)})):[];
 }
-const GK=['dockX','dockW','top','tile'],goal={};
+const GK=['dockX','dockW','top','tile'],goal={};let glide=false; // 程序坞自动弹出、收起时，地面跟着缓缓升降
 window.Clawd={
   SCENES,cfg,crab,frame,
   config(o){o={...o};const c=Object.keys(o).some(k=>['scene','u','festive'].includes(k)&&o[k]!==cfg[k])||!S,sz=o.W!==undefined&&(o.W!==cfg.W||o.H!==cfg.H)||!S;
-    for(const q of GK)if(o[q]!==undefined){goal[q]=o[q];if(S)delete o[q]}Object.assign(cfg,o);if(sz)cvW=0;wake();if(!S||c){const first=!S;build();if(first){crab.x=tx(.5);crab.y=30;crab.air=true}else{hop(crab,220);crab.happy=1;burst(crab.x,crab.y-U()*6,26,COL[cfg.scene],140)}}},
+    if(S&&o.top!==undefined&&Math.abs(o.top-cfg.top)>20)glide=true;for(const q of GK)if(o[q]!==undefined){goal[q]=o[q];if(S)delete o[q]}Object.assign(cfg,o);if(sz)cvW=0;wake();if(!S||c){const first=!S;build();if(first){crab.x=tx(.5);crab.y=30;crab.air=true}else{hop(crab,220);crab.happy=1;burst(crab.x,crab.y-U()*6,26,COL[cfg.scene],140)}}},
   mouse(x,y,d){mouse.x=x;mouse.y=y;mouse.inDock=!!d;if(d||y>cfg.H-cfg.top-cfg.reach&&x>cvX&&x<cvX+cvW||hover>0){mouse.still=0;wake()}}, down(x,y){down(x,y);wake()},up(){up();wake()},
-  pause(b){paused=b;if(!b)wake()}, mini(){mini(crab.x,crab.y-20)}, state:()=>({fps,scene:cfg.scene,x:crab.x,y:crab.y,st:crab.st,parts:parts.length,hover,L,RR,t}),
+  pause(b){paused=b;if(!b)wake()}, wake, mini(){mini(crab.x,crab.y-20)}, state:()=>({fps,top:cfg.top,scene:cfg.scene,x:crab.x,y:crab.y,st:crab.st,parts:parts.length,hover,L,RR,t}),
 };
 wake();native?.postMessage({ready:true});
 })();

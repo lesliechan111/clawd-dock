@@ -1,0 +1,16 @@
+<!doctype html><meta charset="utf-8"><title>应用图标生成页</title><body style="margin:0;background:transparent"><canvas id="o" width="1024" height="1024" style="display:block"></canvas><script>
+// 不提供单独的 32、16 像素版：新版 macOS 会给它们套一层灰底，由系统从大图缩小反而干净
+const g=document.getElementById('o').getContext('2d'),C='#D97757',LO='#BF6243',INK='#1F1A18';
+const R=(c,x,y,w,h)=>{g.fillStyle=c;g.fillRect(x,y,w,h)};
+function plate(x,y,s,r){const p=new Path2D();p.roundRect(x,y,s,s,r);const G=g.createLinearGradient(0,y,0,y+s);G.addColorStop(0,'#5fb4ea');G.addColorStop(1,'#d3eefa');g.fillStyle=G;g.fill(p);return p}
+// —— 主图：最小格 16 像素，缩到 512、256、128、64 时都正好落在整像素上 ——
+g.save();g.shadowColor='rgba(0,0,0,.3)';g.shadowBlur=22;g.shadowOffsetY=10;const p=plate(100,100,824,186);g.restore();
+g.save();g.clip(p);
+const cloud=(x,y)=>{R('#fff',x+32,y,96,32);R('#fff',x,y+32,192,32);R('#c9e4f5',x,y+64,192,16)};cloud(128,288);cloud(752,208);
+R('#7fc05f',96,720,832,48);R('#5f9f49',96,752,832,16);for(const x of[128,224,304,704,800,864])R('#7fc05f',x,704,32,16);
+R('#eef4f8',96,768,832,160);['#3f9df0','#ff9f45','#3ecf62','#7a6cf0','#ff6f7d'].forEach((c,i)=>{g.fillStyle=c;g.beginPath();g.roundRect(208+i*128,792,96,96,24);g.fill()});
+const u=32,B=(x,y,w,h,c)=>R(c,512+x*u,720+y*u,w*u,h*u),b=-10;
+for(const x of[-5,-3,2,4])B(x,-2,1,2,LO);B(-6,b,12,8,C);B(-6,b+7.5,12,.5,LO);B(-8,b+4,2,2,C);B(6,b+1,2,2,C);B(-4,b+2.5,1,2,INK);B(3,b+2.5,1,2,INK);
+B(-4.5,b-2,9,2,'#4f86c9');B(-3.5,b-3,7,1,'#4f86c9');B(-1.5,b-3,3,3,'#ffc83d');B(-5.5,b-.5,11,1,'#d8483f');B(-.5,b-4,1,1,'#55607a');B(-4.5,b-5,4.5,1,'#d8483f');B(0,b-5,4.5,1,'#ffc83d');
+g.restore();
+</script>
