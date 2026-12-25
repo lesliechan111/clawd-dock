@@ -44,13 +44,25 @@
 
 ## 安装
 
-需要 **macOS 14 或更高版本**，以及苹果的命令行工具。没装过的话先运行：
+需要 **macOS 14 或更高版本**，Apple 芯片和 Intel 都可以。
+
+### 直接下载
+
+1. 到 [Releases](https://github.com/lesliechan111/clawd-dock/releases/latest) 下载 `Clawd-Dock-1.0.zip` 并解压
+2. 把 `Clawd Dock.app` 拖进“应用程序”文件夹，双击打开
+3. 应用没有经过苹果公证，第一次打开会被系统拦下。到“系统设置 › 隐私与安全性”，在页面下方点“仍要打开”
+
+打开后没有主窗口，Clawd 会直接出现在程序坞上，菜单栏里会多一个小螃蟹图标。
+
+### 自己编译
+
+需要苹果的命令行工具，没装过的话先运行：
 
 ```bash
 xcode-select --install
 ```
 
-然后下载并编译：
+然后：
 
 ```bash
 git clone https://github.com/lesliechan111/clawd-dock.git
@@ -58,10 +70,6 @@ cd clawd-dock
 bash build.sh
 open "build/Clawd Dock.app"
 ```
-
-想长期使用，把 `build/Clawd Dock.app` 拖进“应用程序”文件夹即可。
-
-> 应用没有经过苹果公证。如果把编译好的应用发给别人，对方第一次打开会被系统拦下，需要到“系统设置 › 隐私与安全性”里点“仍要打开”。
 
 ## 设置
 
