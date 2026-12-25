@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Clawd Dock</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:transparent}
+canvas{display:block;position:absolute;left:0;bottom:0}
+body.demo{background:linear-gradient(160deg,#dcdbe6,#c9cbd8);font:13px/1.4 -apple-system,"PingFang SC",sans-serif;color:#33323c}
+body.demo.dark{background:linear-gradient(160deg,#1d2030,#2c3047);color:#e6e6f0}
+#bar{display:none;position:absolute;top:20px;left:50%;transform:translateX(-50%);gap:6px;flex-wrap:wrap;justify-content:center;width:min(94vw,760px)}
+.demo #bar{display:flex}
+#bar button{font:inherit;color:inherit;border:1px solid #8886;background:#fff4;border-radius:8px;padding:6px 12px;cursor:pointer}
+#bar button.on{background:#d97757;color:#fff;border-color:#d97757}
+#mock{display:none;position:absolute;bottom:5px;box-sizing:border-box;border-radius:11px;background:#ffffff66;border:1px solid #fff9}
+.demo #mock{display:block}
+#mock i{position:absolute;border-radius:24%;bottom:6px}
+</style></head><body>
+<div id="mock"></div><canvas id="c"></canvas><div id="bar"></div>
+<script src="art.js"></script><script src="engine.js"></script><script src="demo.js"></script>
+</body></html>
