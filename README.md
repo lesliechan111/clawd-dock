@@ -48,7 +48,7 @@
 
 ### 直接下载
 
-1. 到 [Releases](https://github.com/lesliechan111/clawd-dock/releases/latest) 下载 `Clawd-Dock-1.0.2.zip` 并解压
+1. 到 [Releases](https://github.com/lesliechan111/clawd-dock/releases/latest) 下载 `Clawd-Dock-1.0.3.zip` 并解压
 2. 把 `Clawd Dock.app` 拖进“应用程序”文件夹，双击打开
 3. 应用没有经过苹果公证，第一次打开会被系统拦下。到“系统设置 › 隐私与安全性”，在页面下方点“仍要打开”
 

@@ -102,17 +102,36 @@ enum Dock {
     private static let sizeFn = dlsym(h, "CoreDockGetTileSize").map { unsafeBitCast($0, to: (@convention(c) () -> Float).self) }
     private static let rectFn = dlsym(h, "CoreDockGetRect").map { unsafeBitCast($0, to: (@convention(c) (UnsafeMutablePointer<CGRect>) -> Void).self) }
     private static let hideFn = dlsym(h, "CoreDockGetAutoHideEnabled").map { unsafeBitCast($0, to: (@convention(c) () -> Bool).self) }
-    /// 调试：CLAWD_FAKEHIDE=文件 时模拟自动隐藏，鼠标坐标也从文件读（内容如 900,1），不改系统设置、不动真鼠标
+    /// 调试：CLAWD_FAKEHIDE=文件 时模拟自动隐藏，鼠标坐标也从文件读（内容如 900,1；第三个数 1/0 表示程序坞窗口在不在屏幕上，不写就按鼠标推断），不改系统设置、不动真鼠标
     static let fakeHide = ProcessInfo.processInfo.environment["CLAWD_FAKEHIDE"]
+    private static func fake() -> [Double] { ((try? String(contentsOfFile: fakeHide ?? "", encoding: .utf8)) ?? "").split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespacesAndNewlines)) } }
     static var mouse: NSPoint {
-        guard let f = fakeHide else { return NSEvent.mouseLocation }
-        let v = ((try? String(contentsOfFile: f, encoding: .utf8)) ?? "").split(separator: ",").compactMap { Double($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
-        return v.count == 2 ? NSPoint(x: v[0], y: v[1]) : NSPoint(x: 600, y: 700)
+        guard fakeHide != nil else { return NSEvent.mouseLocation }; let v = fake()
+        return v.count >= 2 ? NSPoint(x: v[0], y: v[1]) : NSPoint(x: 600, y: 700)
     }
     private static func raw() -> CGRect? { guard let rectFn else { return nil }; var r = CGRect.zero; rectFn(&r); if fakeHide != nil { r.origin.y += r.height; r.size.height = 0 }; return r }
     /// 开了“自动隐藏程序坞”。这时系统给出的矩形高度一直是 0，鼠标唤出后也不会变，但左右位置和宽度仍然准确
-    static func autoHides() -> Bool { fakeHide != nil || (hideFn?() == true && (raw()?.height ?? 99) <= 8) }
-    static var revealed = false // 自动隐藏的程序坞这会儿是否弹出，由 poll 按鼠标位置判断
+    static func autoHides() -> Bool { fakeHide != nil || (hideFn?() == true && ((raw()?.height ?? 99) <= 8 || onScreen() == false)) }
+    static var revealed = false // 自动隐藏的程序坞这会儿是否弹出，由 poll 判断
+    private static var win: CGWindowID = 0, looked = Date.distantPast
+    /// 程序坞的窗口这会儿在不在屏幕上：弹出时在，收起后不在。读这个不需要权限；找不到窗口时返回 nil
+    static func onScreen() -> Bool? {
+        if fakeHide != nil { let v = fake(); return v.count > 2 ? v[2] == 1 : nil }
+        if win != 0, let w = describe(win) { return w[kCGWindowIsOnscreen as String] as? Bool ?? false }
+        win = 0; guard Date().timeIntervalSince(looked) > 1 else { return nil }; looked = Date() // 程序坞重启后窗口会换
+        guard let w = windows().first(where: { $0[kCGWindowLayer as String] as? Int == Int(CGWindowLevelForKey(.dockWindow)) }), let id = w[kCGWindowNumber as String] as? CGWindowID else { return nil }
+        win = id; return w[kCGWindowIsOnscreen as String] as? Bool ?? false
+    }
+    private static func describe(_ id: CGWindowID) -> [String: Any]? {
+        var v = UnsafeRawPointer(bitPattern: UInt(id)); guard let a = CFArrayCreate(nil, &v, 1, nil) else { return nil } // 这个接口要的是直接装着窗口编号的数组
+        return (CGWindowListCreateDescriptionFromArray(a) as? [[String: Any]])?.first
+    }
+    private static func windows() -> [[String: Any]] {
+        guard let p = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first?.processIdentifier else { return [] }
+        return (CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? []).filter { $0[kCGWindowOwnerPID as String] as? pid_t == p }
+    }
+    /// 图标的右键菜单开着时，鼠标离开了程序坞也不会收起
+    static func menuOpen() -> Bool { fakeHide == nil && windows().contains { $0[kCGWindowLayer as String] as? Int == Int(CGWindowLevelForKey(.popUpMenuWindow)) && $0[kCGWindowIsOnscreen as String] as? Bool == true } }
     static var delay: Double { (UserDefaults(suiteName: "com.apple.dock")?.object(forKey: "autohide-delay") as? NSNumber)?.doubleValue ?? 0.2 }
     /// 图标现在的实际大小。设得太大、一排放不下时，系统会自动把图标缩小，但设置里的数值不变，所以不能直接用
     static func liveTile() -> CGFloat? {
@@ -216,15 +235,21 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Timer.scheduledTimer(withTimeInterval: 900, repeats: true) { [weak self] _ in self?.weather.refresh() }
         // 首次联网失败时尽快重试
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in if self?.now == nil { self?.weather.refresh() } }
-        add(Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.layout() })
+        add(Timer(timeInterval: 2, repeats: true) { [weak self] _ in guard let self else { return }
+            if self.locked, (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] == nil { self.locked = false; self.sleep(false) } // 万一没收到解锁通知
+            self.layout() })
         pollRate(fast: false)
         add(Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.checkFull() })
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in self?.pinSpaces(); self?.checkFull() }
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in self?.stage.screenChanged(); self?.layout() }
         NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] _ in self?.clickThrough() }
         let w = NSWorkspace.shared.notificationCenter
+        // 只锁屏、屏幕没熄灭时，上面那些通知不会来
+        for (nm, z) in [("com.apple.screenIsLocked", true), ("com.apple.screenIsUnlocked", false)] {
+            DistributedNotificationCenter.default().addObserver(forName: Notification.Name(nm), object: nil, queue: .main) { [weak self] _ in self?.locked = z; self?.sleep(z) }
+        }
         for (nm, z) in [(NSWorkspace.screensDidSleepNotification, true), (NSWorkspace.screensDidWakeNotification, false), (NSWorkspace.sessionDidResignActiveNotification, true), (NSWorkspace.sessionDidBecomeActiveNotification, false)] {
-            w.addObserver(forName: nm, object: nil, queue: .main) { [weak self] _ in self?.asleep = z; self?.applyPause(); if !z { self?.weather.refresh() } }
+            w.addObserver(forName: nm, object: nil, queue: .main) { [weak self] _ in self?.sleep(z) }
         }
     }
     func add(_ t: Timer) { RunLoop.main.add(t, forMode: .common) }
@@ -280,24 +305,39 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !near, !was, tick % 2 != 0 { return } // 鼠标在远处时只需要让眼睛跟着转
         lastMouse = p; sendMouse("move", p)
     }
-    /// 自动隐藏的程序坞：碰到屏幕底边就弹出，离开程序坞范围就收起。系统不会告诉我们，只能照同样的规则判断
-    var edgeSince: Date?, awaySince: Date?
+    /// 自动隐藏的程序坞弹出了没有：以它的窗口在不在屏幕上为准；读不到时才按鼠标位置推断
+    var locked = false, edgeSince: Date?, awaySince: Date?, seen: Bool?, seenAt = Date.distantPast
     func trackReveal() {
         guard dock.bottom else { return }
         let auto = Dock.autoHides(), p = Dock.mouse, s = dock.screen, now = Date()
-        if !auto { Dock.revealed = false; edgeSince = nil; awaySince = nil }
-        else if !Dock.revealed {
-            if p.x >= s.minX, p.x <= s.maxX, p.y <= s.minY + 2, p.y >= s.minY - 1 {
-                if edgeSince == nil { edgeSince = now }
-                if now.timeIntervalSince(edgeSince!) >= Dock.delay { Dock.revealed = true; awaySince = nil }
-            } else { edgeSince = nil }
-        } else {
+        if !auto { forgetReveal() }
+        else {
+            if now.timeIntervalSince(seenAt) > 0.03 { seen = Dock.onScreen(); seenAt = now }
+            let playing = d.bool(forKey: "hideWithDock") && (dragging || panel.frame.contains(p) && !panel.ignoresMouseEvents) // 正在和 Clawd 玩时先不收
             let on = p.y < s.minY + (inDock && dock.mag ? max(dock.top, dock.large + 12) : dock.top + 4) && p.x >= s.minX && p.x <= s.maxX
-            if on || d.bool(forKey: "hideWithDock") && (dragging || panel.frame.contains(p) && !panel.ignoresMouseEvents) { awaySince = nil } // 正在和 Clawd 玩时先不收
+            if !Dock.revealed {
+                if let v = seen { // 刚预判它要收起时，窗口还会在屏幕上留一小会儿；过了这阵还在，就是真的没收
+                    if v, on || now.timeIntervalSince(leftAt) > 0.8 { Dock.revealed = true; awaySince = nil; stays = !on }
+                } else if p.x >= s.minX, p.x <= s.maxX, p.y <= s.minY + 2, p.y >= s.minY - 1 {
+                    if edgeSince == nil { edgeSince = now }
+                    if now.timeIntervalSince(edgeSince!) >= Dock.delay { Dock.revealed = true; awaySince = nil }
+                } else { edgeSince = nil }
+            } else if seen == false, !playing { forgetReveal() } // 它已经收了，不管鼠标在哪
+            else if on || playing { awaySince = nil; stays = false }
             else if awaySince == nil { awaySince = now }
-            else if now.timeIntervalSince(awaySince!) > 0.15 { Dock.revealed = false; edgeSince = nil }
+            else if !stays, now.timeIntervalSince(awaySince!) > 0.15 { // 鼠标离开就跟着一起收，不等它收完
+                if seen == true, Dock.menuOpen() { stays = true } else { forgetReveal(); leftAt = now }
+            }
         }
         if (auto && !Dock.revealed) != dock.tucked { inDock = false; layout() }
+    }
+    var leftAt = Date.distantPast, stays = false
+    func forgetReveal() { Dock.revealed = false; edgeSince = nil; awaySince = nil; stays = false }
+    /// 锁屏、休眠时系统会收走程序坞，醒来后从头判断
+    func sleep(_ z: Bool) {
+        asleep = z || locked; forgetReveal(); seenAt = .distantPast; inDock = false
+        if dragging { dragging = false; js("Clawd.up()") }
+        js("Clawd.mouse(-999,-999,false)"); applyPause(); if !asleep { layout(force: true); weather.refresh() }
     }
     func clickThrough() {
         guard d.bool(forKey: "clicks"), ready, !paused, !full, !dock.hidden, !inDock else { return }
