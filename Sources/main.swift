@@ -114,7 +114,36 @@ enum Dock {
     static func autoHides() -> Bool { fakeHide != nil || (hideFn?() == true && (raw()?.height ?? 99) <= 8) }
     static var revealed = false // 自动隐藏的程序坞这会儿是否弹出，由 poll 按鼠标位置判断
     static var delay: Double { (UserDefaults(suiteName: "com.apple.dock")?.object(forKey: "autohide-delay") as? NSNumber)?.doubleValue ?? 0.2 }
-    static func liveTile() -> CGFloat? { sizeFn.map { 16 + 112 * CGFloat($0()) } }
+    /// 图标现在的实际大小。设得太大、一排放不下时，系统会自动把图标缩小，但设置里的数值不变，所以不能直接用
+    static func liveTile() -> CGFloat? {
+        guard let sizeFn else { return nil }; let set = 16 + 112 * CGFloat(sizeFn())
+        guard let r = raw(), r.width > 60 else { return set }
+        let t = r.height > 8 ? r.height - 20 : squeezed(r, set) // 看得见时高度 = 图标 + 20
+        return t < set - 1.5 ? max(16, t) : set
+    }
+    /// 自动隐藏时拿不到高度，只能从宽度反推：宽度 = 个数 ×（图标 + 2）+ 0.58 × 图标 + 21（量自几种大小的真实程序坞）
+    private static var memo = (w: CGFloat(0), set: CGFloat(0), tile: CGFloat(0), at: Date.distantPast)
+    private static func squeezed(_ r: CGRect, _ set: CGFloat) -> CGFloat {
+        let sw = NSScreen.screens.first { $0.frame.minX <= r.midX && r.midX < $0.frame.maxX }?.frame.width ?? 0
+        guard r.width > sw - 160 else { return set } // 没有顶到屏幕两边，就没有被缩小
+        if memo.w == r.width, memo.set == set, Date().timeIntervalSince(memo.at) < 5 { return memo.tile }
+        let n = items().n; var best = (CGFloat.infinity, set)
+        for k in [n, n - 1, n + 1] where k > 1 { // 缩小后的图标是整数大小；个数可能估差一个，选和宽度最吻合的
+            let t = ((r.width - 21 - 2 * k) / (k + 0.58)).rounded(), e = abs(k * (t + 2) + 0.58 * t + 21 - r.width) + abs(k - n) * 3
+            if e < best.0 { best = (e, t) } }
+        memo = (r.width, set, best.1, Date()); return best.1
+    }
+    /// 按系统设置和正在运行的应用估算程序坞里有几格；extra 是没有固定的那些
+    private static func items() -> (n: CGFloat, extra: Int) {
+        let p = UserDefaults(suiteName: "com.apple.dock")
+        func ids(_ k: String) -> [String] { (p?.array(forKey: k) as? [[String: Any]] ?? []).compactMap { ($0["tile-data"] as? [String: Any])?["bundle-identifier"] as? String } }
+        let pinned = p?.array(forKey: "persistent-apps")?.count ?? 0, pin = Set(ids("persistent-apps") + ["com.apple.finder"])
+        // 同一个应用开了多个实例时，每个实例各占一格
+        let running = Dictionary(grouping: NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap { $0.bundleIdentifier ?? $0.localizedName }) { $0 }
+        var extra = running.reduce(0) { $0 + $1.value.count - (pin.contains($1.key) ? 1 : 0) }
+        if p?.object(forKey: "show-recents") as? Bool ?? true { extra += Set(ids("recent-apps")).subtracting(pin).subtracting(running.keys).count }
+        return (CGFloat(1 + pinned + extra + (p?.array(forKey: "persistent-others")?.count ?? 0) + 1), extra)
+    }
     static func liveRect() -> CGRect? {
         guard var r = raw(), r.width > 60 else { return nil }
         if r.height <= 8, autoHides(), let t = liveTile() { r = CGRect(x: r.minX, y: r.maxY - t - 20, width: r.width, height: t + 20) } // 弹出后的高度 = 图标 + 20
@@ -140,13 +169,7 @@ enum Dock {
         i.screen = s.frame; i.top = max(4, s.visibleFrame.minY - s.frame.minY - 1.5)
         if let r = live { i.x = r.minX; i.w = r.width; i.top = max(4, r.maxY - s.frame.minY - 1.5); return i }
         // 接口不可用时：按系统设置和正在运行的应用估算宽度
-        func ids(_ k: String) -> [String] { (p?.array(forKey: k) as? [[String: Any]] ?? []).compactMap { ($0["tile-data"] as? [String: Any])?["bundle-identifier"] as? String } }
-        let pinned = p?.array(forKey: "persistent-apps")?.count ?? 0, pin = Set(ids("persistent-apps") + ["com.apple.finder"])
-        // 同一个应用开了多个实例时，每个实例各占一格
-        let running = Dictionary(grouping: NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap { $0.bundleIdentifier ?? $0.localizedName }) { $0 }
-        var extra = running.reduce(0) { $0 + $1.value.count - (pin.contains($1.key) ? 1 : 0) }
-        if p?.object(forKey: "show-recents") as? Bool ?? true { extra += Set(ids("recent-apps")).subtracting(pin).subtracting(running.keys).count }
-        let n = CGFloat(1 + pinned + extra + (p?.array(forKey: "persistent-others")?.count ?? 0) + 1)
+        let (n, extra) = items()
         let seps: CGFloat = extra == 0 ? 1 : 2
         i.w = min(s.frame.width - 12, n * (i.tile + 2) + seps * i.tile * 0.18 + 25); i.x = s.frame.midX - i.w / 2
         return i
