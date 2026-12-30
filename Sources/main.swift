@@ -215,7 +215,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var resizing = false
 
     func applicationDidFinishLaunching(_ n: Notification) {
-        d.register(defaults: ["u": 3.0, "fx": 1.0, "clicks": true, "mode": "auto"])
+        d.register(defaults: ["u": 3.0, "fx": 1.0, "clicks": true, "quiet": true, "mode": "auto"])
         panel = Panel(contentRect: NSRect(x: 0, y: 0, width: 900, height: H), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = false; panel.ignoresMouseEvents = true
         panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) + 1)
@@ -275,7 +275,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func push() {
         let mode = d.string(forKey: "mode") ?? "auto", w = now, auto = mode == "auto"
         let o: [String: Any] = ["W": panel.frame.width, "H": H, "dockX": dock.x - panel.frame.minX, "dockW": dock.w, "top": dock.top, "tile": dock.tile, "large": dock.large, "mag": dock.mag,
-            "u": d.double(forKey: "u"), "fx": d.double(forKey: "fx"), "scene": auto ? (w?.scene ?? "cloudy") : mode, "power": auto ? (w?.power ?? 1) : 1.2, "wind": auto ? (w?.wind ?? 0) : (mode == "wind" ? 40 : 6)]
+            "u": d.double(forKey: "u"), "fx": d.double(forKey: "fx"), "quiet": d.bool(forKey: "quiet"), "scene": auto ? (w?.scene ?? "cloudy") : mode, "power": auto ? (w?.power ?? 1) : 1.2, "wind": auto ? (w?.wind ?? 0) : (mode == "wind" ? 40 : 6)]
         if let b = try? JSONSerialization.data(withJSONObject: o), let s = String(data: b, encoding: .utf8) { js("Clawd.config(\(s))") }
     }
 
@@ -342,7 +342,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func clickThrough() {
         guard d.bool(forKey: "clicks"), ready, !paused, !full, !dock.hidden, !inDock else { return }
         let p = Dock.mouse, y = p.y - dock.screen.minY
-        guard y > dock.top - 4, y < dock.top + 140, p.x > dock.x - 40, p.x < dock.x + dock.w + 40 else { return }
+        guard y > dock.top - 4, y < dock.top + d.double(forKey: "u") * 22 + 30, // 和 engine.js 的 reach 一致，再高就是在用别的窗口
+              p.x > dock.x - 40, p.x < dock.x + dock.w + 40 else { return }
         sendMouse("down", p); js("Clawd.up()")
     }
     /// 全屏时躲起来，退出全屏再回来
@@ -381,6 +382,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         m.addItem(.separator())
         let z = subm("Clawd 大小"); for (t, v) in [("小", 2.0), ("中", 3.0), ("大", 4.0)] { it(t, #selector(setU), v, on: d.double(forKey: "u") == v, to: z) }
         let f = subm("特效数量"); for (t, v) in [("少", 0.5), ("标准", 1.0), ("多", 1.8)] { it(t, #selector(setFx), v, on: d.double(forKey: "fx") == v, to: f) }
+        it("平时淡化天气", #selector(toggleQuiet), on: d.bool(forKey: "quiet"))
         it("点击程序坞上方时放特效", #selector(toggleClicks), on: d.bool(forKey: "clicks"))
         it("随 Dock 隐藏", #selector(toggleHide), on: d.bool(forKey: "hideWithDock"))
         it("召唤小 Clawd", #selector(mini))
@@ -392,6 +394,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func setU(_ i: NSMenuItem) { d.set(i.representedObject, forKey: "u"); push() }
     @objc func setFx(_ i: NSMenuItem) { d.set(i.representedObject, forKey: "fx"); push() }
     @objc func toggleClicks() { d.set(!d.bool(forKey: "clicks"), forKey: "clicks") }
+    @objc func toggleQuiet() { d.set(!d.bool(forKey: "quiet"), forKey: "quiet"); push() }
     @objc func toggleHide() { d.set(!d.bool(forKey: "hideWithDock"), forKey: "hideWithDock"); layout(force: true) }
     @objc func refresh() { weather.refresh() }
     @objc func locate() { NSApp.activate(ignoringOtherApps: true); weather.useLocation() }

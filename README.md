@@ -48,7 +48,7 @@
 
 ### 直接下载
 
-1. 到 [Releases](https://github.com/lesliechan111/clawd-dock/releases/latest) 下载 `Clawd-Dock-1.0.3.zip` 并解压
+1. 到 [Releases](https://github.com/lesliechan111/clawd-dock/releases/latest) 下载 `Clawd-Dock-1.0.4.zip` 并解压
 2. 把 `Clawd Dock.app` 拖进“应用程序”文件夹，双击打开
 3. 应用没有经过苹果公证，第一次打开会被系统拦下。到“系统设置 › 隐私与安全性”，在页面下方点“仍要打开”
 
@@ -78,6 +78,7 @@ open "build/Clawd Dock.app"
 - 跟随真实天气，或手动选一种
 - 设置城市，或使用当前位置
 - 调整 Clawd 的大小和特效数量
+- 平时淡化天气（默认开）：不理它时天气只留淡淡一层，不挡窗口内容；鼠标碰到程序坞或 Clawd 就恢复。想一直看完整特效就取消勾选
 - 关掉“点击程序坞上方时放特效”
 - 随 Dock 隐藏：开了“自动隐藏程序坞”时，Clawd 默认留在屏幕底边，程序坞弹出时站到图标上；勾选后会跟着程序坞一起藏起来
 - 召唤小 Clawd、隐藏或显示 Clawd、登录时启动

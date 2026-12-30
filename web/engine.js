@@ -7,7 +7,7 @@ const clamp=(v,a,b)=>v<a?a:v>b?b:v, lerp=(a,b,t)=>a+(b-a)*t, pick=a=>a[Math.rand
 const TAU=Math.PI*2, rnd=i=>{const v=Math.sin(i*127.1+3.7)*43758.5453;return v-Math.floor(v)};
 
 // —— 配置（由原生端或 demo 注入）——
-const cfg={W:900,H:300,dockX:200,dockW:493,top:39,tile:21,large:128,mag:true,u:3,scene:'snow',power:1,wind:0,fx:1,reach:140,festive:null};
+const cfg={W:900,H:300,dockX:200,dockW:493,top:39,tile:21,large:128,mag:true,u:3,scene:'snow',power:1,wind:0,fx:1,quiet:true,festive:null};
 let P=1.5, S, t=0, paused=false, hoverV=0;
 const mouse={x:-999,y:-999,px:-999,py:-999,vx:0,vy:0,inDock:false,near:false,down:false,still:0};
 let hover=0, hoverX=0;           // 程序坞放大程度
@@ -209,7 +209,7 @@ function psize(p){const s=SIZE[p.k];if(s)return s;const i=A(p.k,...p.a);return[i
 function drawProp(p,dt){
   const x=tx(p.t),ww=psize(p)[0]*P*.3,y=(Math.max(gy(x-ww),gy(x+ww))+gy(x))/2+P; p.x=x;p.y=y;
   p.wv+=(-p.w*170-p.wv*7)*dt;p.w+=p.wv*dt;p.cd=Math.max(0,p.cd-dt);
-  let al=1;if(hover>0)al=1-(1-labelA(x,.08))*hover; // 给图标名称让位
+  const al=labelFade(x);
   ctx.save();ctx.globalAlpha=al;const o={rot:p.w*.25,sx:1+p.w*.12,sy:1-p.w*.18};
   const wind=cfg.scene==='wind';
   if(p.k==='pine'){spr(A('pine',isXmas()),x,y,o);
@@ -217,13 +217,13 @@ function drawProp(p,dt){
       const lx=x+(a-13.5)*P+p.w*(36-b)*-.1,ly=y-(36-b)*P;if(on===0)glow(lx+P/2,ly+P/2,7,'255,220,140',.5);ctx.fillStyle=on===2?'#a8894a':c;ctx.fillRect(lx,ly,P*1.3,P*1.3)})}
   else if(p.k==='snowman'){spr(A('snowBody'),x,y,o);p.hv+=700*dt;p.h+=p.hv*dt;if(p.h>0){p.h=0;p.hv=p.hv>90?-p.hv*.35:0}
     spr(A('snowHead'),x,y-P*13.5+p.h,{rot:p.w*.3+p.h*.012})}
-  else if(p.k==='fire'){const b=1+p.cd*.6;glow(x,y-10,46*b+Math.sin(t*9)*3,'255,160,70',.34);spr(A('logs'),x,y,o);
+  else if(p.k==='fire'){const b=1+p.cd*.6;glow(x,y-U()*3,U()*14*b+Math.sin(t*9)*2,'255,160,70',.34*(.5+.5*veil));spr(A('logs'),x,y,o);
     for(let i=-4;i<=4;i++){const h=Math.round((6-Math.abs(i)*1.1+Math.sin(t*11+i*1.9)*1.6+Math.sin(t*17+i)*1.2)*1.5*b);if(h<=0)continue;
       ctx.fillStyle='#f0702e';ctx.fillRect(x+i*P,y-4*P-h*P,P,h*P);ctx.fillStyle='#ffb23d';ctx.fillRect(x+i*P,y-4*P-h*.62*P,P,h*.62*P);if(Math.abs(i)<3){ctx.fillStyle='#fff0b0';ctx.fillRect(x+i*P,y-4*P-h*.3*P,P,h*.3*P)}}
     if(R()<dt*7*b)add({x:x+R(-5,5),y:y-20,vx:R(-8,8),vy:-R(20,46),life:R(.6,1.3),c:pick(['#ffb23d','#ff7f3d'])})}
   else if(p.k==='mill'){spr(A('mill'),x,y,o);p.sp=lerp(p.sp||0,(wind?7:1.1)+p.cd*14+gust*6,dt*2);p.an=(p.an||0)+p.sp*dt;
     ctx.save();ctx.translate(x,y-P*20);ctx.rotate(p.an);const b=A('blade');for(let i=0;i<4;i++){ctx.rotate(Math.PI/2);ctx.drawImage(b,-2.5*P,-15*P,5*P,15*P)}ctx.fillStyle='#8a5a3c';ctx.fillRect(-P*1.5,-P*1.5,P*3,P*3);ctx.restore()}
-  else if(p.k==='lamp'){const f=p.off?0:.85+Math.sin(t*23)*.04;spr(A('lamp'),x,y,o);if(f)glow(x,y-P*28,62,'255,224,140',.5*f);else{ctx.fillStyle='#3a425699';ctx.fillRect(x-3.5*P,y-32*P,8*P,7*P)}}
+  else if(p.k==='lamp'){const f=p.off?0:.85+Math.sin(t*23)*.04;spr(A('lamp'),x,y,o);if(f)glow(x,y-P*28,U()*16,'255,224,140',.5*f*(.5+.5*veil));else{ctx.fillStyle='#3a425699';ctx.fillRect(x-3.5*P,y-32*P,8*P,7*P)}}
   else if(p.k==='frog'){p.hv+=600*dt;p.h+=p.hv*dt;if(p.h>0){if(p.hv>60){ring(x,y);p.w=.5}p.h=0;p.hv=0}if(!p.hv&&R()<dt*.25)p.hv=-150;spr(A('frog'),x,y+p.h,o)}
   else if(p.k==='boat'){spr(A('boat'),x+Math.sin(t*.5)*14,y+Math.sin(t*2)*1.2+1,{...o,rot:o.rot+Math.sin(t*1.6)*.07})}
   else if(p.k==='tree'||p.k==='flower'){spr(A(p.k,...p.a),x,y,{...o,rot:o.rot+Math.sin(t*(wind?6:1.6)+p.t*30)*(wind?.045:.05)+gust*.12});if(wind&&p.k==='tree'&&R()<dt*5)leaf(x+R(-15,15),y-R(25,48))}
@@ -246,54 +246,67 @@ function mini(x,y){const c={...crab,x,y,vx:R(-60,60),vy:-220,air:true,scale:.5,s
 
 // —— 天气 ——
 function leaf(x,y,vx=R(40,110),vy=R(-20,25)){add({x,y,vx,vy,g:26,drag:.4,life:R(2.5,4.5),k:'leaf',c:pick(['#e08a3c','#c8553a','#f0b545','#a9743a']),a:R(TAU)})}
-function zap(x,y){ // 闪电：从云里劈到 (x,y)
-  const y0=Math.max(18,cfg.H-cfg.top-150),pts=[[x+R(-40,40),y0]];const n=9;for(let i=1;i<=n;i++)pts.push([lerp(pts[0][0],x,i/n)+(i<n?R(-13,13):0),lerp(y0,y,i/n)]);
+function zap(x,y,a=1){ // 闪电：从云里劈到 (x,y)
+  const y0=Math.max(18,Math.min(cfg.H-cfg.top-sk()-bump(x)*.75,y-28)),pts=[[x+R(-40,40),y0]];const n=9;for(let i=1;i<=n;i++)pts.push([lerp(pts[0][0],x,i/n)+(i<n?R(-13,13):0),lerp(y0,y,i/n)]);
   const br=[];for(let i=3;i<7;i+=2){let[a,b]=pts[i];const q=[[a,b]];for(let j=0;j<3;j++)q.push([a+=R(-16,16),b+=R(6,14)]);br.push(q)}
-  bolts.push({pts,br,l:.32});flash=1;flashX=x;shake=3;burst(x,y,16,COL.thunder,130);hot=Math.max(hot,t+.9);
+  bolts.push({pts,br,l:.32,a});flash=a;flashX=x;shake=3;burst(x,y,16,COL.thunder,130);hot=Math.max(hot,t+.9);
   for(const c of[crab,...minis])if(Math.abs(c.x-x)<48){c.xray=.9;c.st='idle';c.tm=1.2;hop(c,230)}else if(!c.held)hop(c,110);
 }
-const SKY=95; // 雪花从程序坞上方多高开始飘
+// 天空只到 Clawd 头顶上一点，不去压着窗口底部的内容
+const sk=()=>U()*22+10, reach=()=>sk()+20+bump(mouse.x);
+// 平时越高的天气越淡，碰到程序坞或 Clawd 才恢复；鼠标停在这片区域说明正在用下面的窗口，再淡一些
+let veil=1,veilTo=1,lively=4;
+const dim=y=>lerp(1,veil,clamp((cfg.H-cfg.top-12-y)/26,0,1));
+function setVeil(dt,on){
+  lively=on?1.2:Math.max(0,lively-dt);veilTo=!cfg.quiet||lively>0?1:mouse.near?.15:.35;
+  veil+=(veilTo-veil)*(1-Math.exp(-dt*(veilTo>veil?9:3.5)));
+}
 const gyOr=x=>gy(clamp(x,L+16,RR-16));
+const labelFade=x=>hover>0?1-(1-labelA(x,.08))*hover:1; // 给图标名称让位
 function weather(dt){
-  const s=cfg.scene,x0=cfg.dockX-70,x1=cfg.dockX+cfg.dockW+70,w=x1-x0,H=cfg.H,base=H-cfg.top,pw=cfg.power*cfg.fx,cy=base-118;
+  const s=cfg.scene,x0=cfg.dockX-70,x1=cfg.dockX+cfg.dockW+70,w=x1-x0,H=cfg.H,base=H-cfg.top,pw=cfg.power*cfg.fx,top=sk();
   const windy=cfg.wind*.6; spawnAcc+=dt;
   const rate=n=>R()<n*dt*pw*w/600;
-  if(s==='snow'){for(let i=0;i<2;i++)if(rate(13)){const x=R(cfg.dockX-26,cfg.dockX+cfg.dockW+22);add({x,y:gyOr(x)-R(SKY*.75,SKY),vx:R(-6,10)+windy,vy:R(16,36),life:12,k:'flake',s:pick([1,1,1,2,2,3]),a:R(TAU)})}
+  if(s==='snow'){for(let i=0;i<2;i++)if(rate(13)){const x=R(cfg.dockX-26,cfg.dockX+cfg.dockW+22);add({x,y:gyOr(x)-R(sk()*.8,sk()+8),vx:R(-6,10)+windy,vy:R(16,36),life:12,k:'flake',s:pick([1,1,1,2,2,3]),a:R(TAU)})}
     for(let i=0;i<N;i+=1)if(hs[i]<target(i))hs[i]+=dt*.12}
-  else if(s==='rain'||s==='thunder'){for(let i=0;i<4;i++)if(rate(s==='rain'?34:44)&&clouds.length){const c=pick(clouds);add({x:c.x+R(-26,26)*c.z,y:c.y+8+(cfg.H-cfg.top-c.base)-bump(c.x)*.75,vx:-14+windy,vy:R(250,330),g:120,life:2,k:'drop'})}
-    if(s==='thunder'&&R()<dt*.11*pw)zap(R()<.55&&props[0]?props[0].x:R(cfg.dockX+30,x1-100),R()<.55&&props[0]?props[0].y-36*P:base-6)}
+  else if(s==='rain'||s==='thunder'){for(let i=0;i<4;i++)if(rate(s==='rain'?34:44)&&clouds.length){const c=pick(clouds);add({x:c.x+R(-26,26)*c.z,y:c.y+U()*2.5+(cfg.H-cfg.top-c.base)-bump(c.x)*.75,vx:-14+windy,vy:R(250,330),g:120,life:2,k:'drop'})}
+    if(s==='thunder'&&R()<dt*.11*pw)zap(R()<.55&&props[0]?props[0].x:R(cfg.dockX+30,x1-100),R()<.55&&props[0]?props[0].y-36*P:base-6,veil)}
   else if(s==='sunny'){if(rate(1.6))add({x:R(x0+60,x1-60),y:base-R(4,30),vx:R(-5,5),vy:-R(7,18),life:R(1.2,2.6),k:'twk',c:'#ffd34d'})}
-  else if(s==='cloudy'){if(rate(1.6))add({x:x0,y:base-R(10,80),vx:R(16,34),vy:R(-6,4),life:14,k:'seed',a:R(TAU)})}
-  else if(s==='wind'){if(rate(8))leaf(x0-10,base-R(6,110),R(90,190));if(rate(3))add({x:x0,y:base-R(15,105),vx:R(260,380),life:1.7,k:'gust',s:R(22,54)});}
-  else if(s==='night'){if(R()<dt*.09)add({x:R(x0+120,x1-20),y:base-R(100,135),vx:-210,vy:70,life:.8,k:'shoot'})}
+  else if(s==='cloudy'){if(rate(1.6))add({x:x0,y:base-R(10,top),vx:R(16,34),vy:R(-6,4),life:14,k:'seed',a:R(TAU)})}
+  else if(s==='wind'){if(rate(8))leaf(x0-10,base-R(6,top),R(90,190));if(rate(3))add({x:x0,y:base-R(12,top),vx:R(260,380),life:1.7,k:'gust',s:R(22,54)});}
+  else if(s==='night'){if(R()<dt*.09)add({x:R(x0+120,x1-20),y:base-top-R(0,12),vx:-210,vy:40,life:.8,k:'shoot'})}
   gust=Math.max(0,gust-dt*1.2);
   // 云
   for(const c of clouds){c.x+=(c.v+windy*.2+gust*70)*dt;if(c.x>x1+20)c.x=x0-20;c.p=Math.max(0,c.p-dt*2)
     const fade=clamp((c.x-x0+20)/60,0,1)*clamp((x1+20-c.x)/60,0,1);
-    spr(A('cloud',...S.clouds.slice(0,3)),c.x+jx(c),c.y+(cfg.H-cfg.top-c.base)-bump(c.x)*.75+Math.sin(t+c.b)*2,{mid:1,a:fade*.96,sx:c.z*(1+c.p*.2),sy:c.z*(1-c.p*.25)})}
+    spr(A('cloud',...S.clouds.slice(0,3)),c.x+jx(c),c.y+(cfg.H-cfg.top-c.base)-bump(c.x)*.75+Math.sin(t+c.b)*2,{mid:1,a:fade*.96*veil*labelFade(c.x),sx:c.z*(1+c.p*.2),sy:c.z*(1-c.p*.25)})}
 }
 const jx=c=>c.p>0?Math.sin(t*50)*c.p*2:0;
 function sky(dt){
-  const base=cfg.H-cfg.top,rx=RR-34;
-  if(cfg.scene==='sunny'){const y=base-92-bump(rx)*.75+Math.sin(t*.8)*3;sunPos=[rx,y];glow(rx,y,58,'255,214,90',.38);ctx.save();ctx.translate(rx,y);ctx.rotate(t*.25);ctx.fillStyle='#ffc53d';for(let i=0;i<8;i++){ctx.rotate(TAU/8);const k=(i%2?3:4.5)+Math.sin(t*3+i)*.7;ctx.fillRect(-P,-14*P-k*P*.3,P*2,k*P*.8)}ctx.restore();spr(A('sun'),rx,y,{mid:1})}
-  if(cfg.scene==='night'){const y=base-96-bump(rx)*.75+Math.sin(t*.6)*2;sunPos=[rx,y];glow(rx,y,50,'255,235,170',.3);spr(A('moon'),rx,y,{mid:1});
-    for(let i=0;i<26;i++){const x=cfg.dockX-30+rnd(i+9)*(cfg.dockW+60),sy=base-55-rnd(i*5+2)*85,a=.35+.65*Math.abs(Math.sin(t*(.6+i%5*.2)+i));ctx.globalAlpha=a;ctx.fillStyle=i%4?'#ffe9a8':'#b9c6ff';ctx.fillRect(x,sy,P,P);if(i%6===0){ctx.fillRect(x-P,sy,P*3,P);ctx.fillRect(x,sy-P,P,P*3)}ctx.globalAlpha=1}
+  const base=cfg.H-cfg.top,rx=RR-34,top=sk(),va=veil*labelFade(rx);
+  if(cfg.scene==='sunny'){const y=base-top-bump(rx)*.75+Math.sin(t*.8)*2;sunPos=[rx,y];ctx.save();ctx.globalAlpha=va;glow(rx,y,U()*14,'255,214,90',.34);ctx.save();ctx.translate(rx,y);ctx.rotate(t*.25);ctx.fillStyle='#ffc53d';for(let i=0;i<8;i++){ctx.rotate(TAU/8);const k=(i%2?3:4.5)+Math.sin(t*3+i)*.7;ctx.fillRect(-P,-14*P-k*P*.3,P*2,k*P*.8)}ctx.restore();spr(A('sun'),rx,y,{mid:1});ctx.restore()}
+  if(cfg.scene==='night'){const y=base-top-bump(rx)*.75+Math.sin(t*.6)*2;sunPos=[rx,y];ctx.save();ctx.globalAlpha=va;glow(rx,y,U()*13,'255,235,170',.28);spr(A('moon'),rx,y,{mid:1});ctx.restore();
+    for(let i=0;i<26;i++){const x=cfg.dockX-30+rnd(i+9)*(cfg.dockW+60),sy=base-top*(.5+rnd(i*5+2)*.65),a=dim(sy)*(.35+.65*Math.abs(Math.sin(t*(.6+i%5*.2)+i)));ctx.globalAlpha=a;ctx.fillStyle=i%4?'#ffe9a8':'#b9c6ff';ctx.fillRect(x,sy,P,P);if(i%6===0){ctx.fillRect(x-P,sy,P*3,P);ctx.fillRect(x,sy-P,P,P*3)}ctx.globalAlpha=1}
     for(const f of flies){const near=mouse.near&&!mouse.inDock,gx=near?mouse.x+Math.cos(t*1.7+f.b)*22:f.hx+Math.sin(t*.5+f.b)*40,gy2=near?mouse.y+Math.sin(t*2.1+f.b*2)*16:base-28-14*Math.sin(t*.8+f.b*3);
       f.x=lerp(f.x,gx,dt*1.6);f.y=lerp(f.y,gy2,dt*1.6);const a=.5+.5*Math.sin(t*3+f.b*5);glow(f.x,f.y,9,'220,255,120',.65*a);ctx.fillStyle='#f3ffb0';ctx.globalAlpha=.4+.6*a;ctx.fillRect(f.x-P/2,f.y-P/2,P,P);ctx.globalAlpha=1}}
 }
 let sunPos=null;
 function fog(dt){
   if(cfg.scene!=='fog')return; if(!fogC){fogC=document.createElement('canvas');fogX=fogC.getContext('2d')}
-  const q=4,w=Math.ceil(cfg.W/q),h=Math.ceil(cfg.H/q);if(fogC.width!==w||fogC.height!==h){fogC.width=w;fogC.height=h}
-  const g=fogX;g.globalCompositeOperation='source-over';g.clearRect(0,0,w,h);const base=(cfg.H-cfg.top)/q;
-  for(let i=0;i<17;i++){const sp=(i%2?1:-1)*(2+i%3),span=cfg.dockW+80,x=(cfg.dockX-40+(((i*61+t*sp)%span)+span)%span)/q,y=base-4-(i*37%17)+Math.sin(t*.4+i)*1.5,r=13+i%4*4;
-    const e=clamp(Math.min(x*q-cfg.dockX+50,cfg.dockX+cfg.dockW+50-x*q)/60,0,1),gr=g.createRadialGradient(x,y,0,x,y,r);gr.addColorStop(0,`rgba(226,234,239,${.42*e})`);gr.addColorStop(1,'rgba(226,234,239,0)');g.fillStyle=gr;g.fillRect(x-r,y-r,r*2,r*2)}
-  g.globalCompositeOperation='destination-out';
-  const hole=(x,y,r,a)=>{x/=q;y/=q;r/=q;const gr=g.createRadialGradient(x,y,0,x,y,r);gr.addColorStop(0,`rgba(0,0,0,${a})`);gr.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=gr;g.fillRect(x-r,y-r,r*2,r*2)};
-  hole(crab.x,crab.y-16,56,.85);fogHoles=fogHoles.filter(f=>(f.l-=dt)>0);for(const f of fogHoles)hole(f.x,f.y,f.r*(1.3-f.l*.3),clamp(f.l,0,1));
-  ctx.drawImage(fogC,0,0,cfg.W,cfg.H);glow(crab.x+crab.dir*U()*8,crab.y-U()*4,40,'255,224,140',.4);
+  const q=4,top=sk(),oy=Math.max(0,Math.floor(cfg.H-cfg.top-top*1.4-8)),w=Math.ceil(cvW/q),h=Math.ceil((cfg.H-oy)/q); // 只画程序坞上方这一条
+  if(fogC.width!==w||fogC.height!==h){fogC.width=w;fogC.height=h;fogN=0}
+  if(--fogN<=0||hover>0||crab.air){fogN=busy()?4:2; // 雾飘得很慢，隔几帧重画一次就够
+    const g=fogX,m=ctx;g.globalCompositeOperation='source-over';g.globalAlpha=1;g.clearRect(0,0,w,h);ctx=g; // glow 用的是现成的光团，比每帧现算渐变省得多
+    const base=(cfg.H-cfg.top-oy)/q,va=.2+.8*veil,n=clamp(Math.ceil(cfg.dockW/20),20,70);
+    for(let i=0;i<n;i++){const sp=(i%2?1:-1)*(2+i%3),span=cfg.dockW+80,x=(cfg.dockX-40+(((i*span/n+t*sp)%span)+span)%span)/q,y=base-(4+(i*37%17)/17*top*.42)/q+Math.sin(t*.4+i),r=top*(.6+i%4*.1)/q;
+      const e=clamp(Math.min(x*q-cfg.dockX+50,cfg.dockX+cfg.dockW+50-x*q)/60,0,1);glow(x-cvX/q,y,r,'226,234,239',.36*e*va)}
+    g.globalCompositeOperation='destination-out';
+    const hole=(x,y,r,a)=>glow((x-cvX)/q,(y-oy)/q,r/q,'0,0,0',a);
+    hole(crab.x,crab.y-16,56,.85);for(const f of fogHoles)hole(f.x,f.y,f.r*(1.3-f.l*.3),clamp(f.l,0,1));ctx=m}
+  fogHoles=fogHoles.filter(f=>(f.l-=dt)>0);
+  ctx.drawImage(fogC,cvX,oy,w*q,h*q);glow(crab.x+crab.dir*U()*8,crab.y-U()*4,40,'255,224,140',.4);
 }
-let fogC,fogX;
+let fogC,fogX,fogN=0;
 
 // —— 地面 ——
 const GP={snow:['#ffffff','#eef6ff','#c4d8ee'],sand:['#f7dda0','#ecc67f','#cf9f5a'],grass:['#a4d47a','#7fb95c','#568f45'],moss:['#7fae8c','#5d8d72','#41695a'],water:['#d5ecfb','#8fc3ea','#5c97cc'],leaves:['#f0b545','#e08a3c','#a9572f']};
@@ -342,6 +355,7 @@ function stepBall(b,dt){
 }
 
 // —— 主循环 ——
+const WX=new Set(['flake','drop','leaf','seed','gust','shoot','twk']); // 属于天气、平时要变淡的粒子
 function drawParts(dt){
   const base=cfg.H-cfg.top;
   parts=parts.filter(p=>{
@@ -352,7 +366,7 @@ function drawParts(dt){
       else if(d<52){const f=(1-d/52)*(cfg.scene==='wind'?700:420)*dt;p.vx+=(dx/d-dy/d*1.1)*f+mouse.vx*dt*.5;p.vy+=(dy/d+dx/d*1.1)*f+mouse.vy*dt*.5}}
     p.x+=p.vx*dt;p.y+=p.vy*dt;
     const fade=Math.min(1,p.life/(p.max*.35),clamp(p.y/70,0,1)),k=p.k;
-    ctx.globalAlpha=k!=='flake'?fade:Math.min(fade,clamp((SKY-(gyOr(p.x)-p.y))/40,0,1),clamp((gyOr(p.x)+14-p.y)/14,0,1),clamp((p.x-L+34)/30,0,1),clamp((RR+34-p.x)/30,0,1));ctx.fillStyle=p.c;
+    ctx.globalAlpha=k!=='flake'?fade:Math.min(fade,clamp((sk()+8-(gyOr(p.x)-p.y))/26,0,1),clamp((gyOr(p.x)+14-p.y)/14,0,1),clamp((p.x-L+34)/30,0,1),clamp((RR+34-p.x)/30,0,1));if(WX.has(k))ctx.globalAlpha*=dim(p.y);const al=ctx.globalAlpha;ctx.fillStyle=p.c;
     if(k==='px'){ctx.fillRect(p.x,p.y,p.s*P,p.s*P)}
     else if(k==='flake'){p.a+=dt;p.x+=Math.sin(p.a*1.6)*9*dt;p.vy=lerp(p.vy,34,dt*.8);p.vx=lerp(p.vx,5+cfg.wind*.5,dt*.8);const s=p.s*P;
       ctx.fillStyle='#a9c6e6';if(s>P*2.5){ctx.fillRect(p.x-s/2,p.y-P/2,s,P);ctx.fillRect(p.x-P/2,p.y-s/2,P,s);ctx.fillStyle='#fff';ctx.fillRect(p.x-P/2,p.y-P/2,P,P)}else{ctx.fillRect(p.x+.6,p.y+.6,s,s);ctx.fillStyle='#fff';ctx.fillRect(p.x,p.y,s,s)}
@@ -362,8 +376,8 @@ function drawParts(dt){
       if(p.y+P*5>g){for(let i=0;i<2;i++)add({x:p.x,y:g-1,vx:R(-36,36),vy:-R(30,70),g:300,life:.28,c:'#b5dbf5'});if(R()<.3&&Math.abs(g-gy(p.x))<1&&inside(p.x))ring(p.x,g);return false}}
     else if(k==='leaf'){p.a+=dt*5;p.vy+=Math.sin(p.a)*50*dt;const s=Math.abs(Math.cos(p.a))*P*2.4+P;ctx.fillRect(p.x-s/2,p.y,s,P*2);ctx.fillRect(p.x-s/2+P,p.y-P,s*.6,P*4);if(p.y>gy(p.x)-2){p.y=gy(p.x)-2;p.vy=-R(10,60)}}
     else if(k==='seed'){p.a+=dt*2;p.vy=lerp(p.vy,Math.sin(p.a)*9,dt);ctx.fillStyle='#fff';ctx.fillRect(p.x-P*1.5,p.y-P,P*3,P);ctx.fillRect(p.x-P*.5,p.y-P*2,P,P*3);ctx.fillStyle='#a08a66';ctx.fillRect(p.x-P*.3,p.y+P,P*.6,P*2)}
-    else if(k==='gust'){ctx.globalAlpha=fade*.6;ctx.fillStyle='#9fb6c4';for(let i=0;i<p.s;i+=P)ctx.fillRect(p.x-i,p.y+Math.sin((p.x-i)*.03)*4,P,P*.7)}
-    else if(k==='shoot'){for(let i=0;i<16;i++){ctx.globalAlpha=fade*(1-i/16);ctx.fillStyle='#ffe9a8';ctx.fillRect(p.x+i*2.4,p.y-i*.8,P,P)}}
+    else if(k==='gust'){ctx.globalAlpha=al*.6;ctx.fillStyle='#9fb6c4';for(let i=0;i<p.s;i+=P)ctx.fillRect(p.x-i,p.y+Math.sin((p.x-i)*.03)*4,P,P*.7)}
+    else if(k==='shoot'){for(let i=0;i<16;i++){ctx.globalAlpha=al*(1-i/16);ctx.fillStyle='#ffe9a8';ctx.fillRect(p.x+i*2.4,p.y-i*.8,P,P)}}
     else if(k==='twk'){const s=Math.abs(Math.sin(p.life*4))*2;ctx.fillRect(p.x-s*P,p.y,s*2*P+P,P);ctx.fillRect(p.x,p.y-s*P,P,s*2*P+P)}
     else if(k==='heart'){['.a.a.','aaaaa','aaaaa','.aaa.','..a..'].forEach((r,j)=>[...r].forEach((q,i)=>q==='a'&&ctx.fillRect(p.x+(i-2.5)*P+Math.sin(p.life*5)*2,p.y+(j-2)*P,P+.2,P+.2)))}
     else if(k==='z'){['aaaa','..a.','.a..','aaaa'].forEach((r,j)=>[...r].forEach((q,i)=>q==='a'&&ctx.fillRect(p.x+i*P,p.y+j*P,P+.2,P+.2)))}
@@ -375,14 +389,15 @@ function drawParts(dt){
 function drawBolts(dt){
   flash=Math.max(0,flash-dt*3.4);
   if(flash>0){ // 只照亮落雷附近，并且整团都在画布内：范围小、没有硬边，也不和系统的窗口动画抢资源
-    const y=cfg.H-cfg.top-60,r=Math.min(190,y,Math.max(50,Math.min(flashX-cvX,cvX+cvW-flashX)));glow(flashX,y,r,'205,220,255',flash*.5)}
+    const y=cfg.H-cfg.top-sk()*.6,r=Math.min(sk()*1.7,y,Math.max(50,Math.min(flashX-cvX,cvX+cvW-flashX)));glow(flashX,y,r,'205,220,255',flash*.5)}
   bolts=bolts.filter(b=>(b.l-=dt)>0);
-  for(const b of bolts){if(Math.floor(b.l*30)%3===0)continue;for(const[w,c]of[[7,'rgba(150,185,255,.4)'],[3,'#ffe45c'],[1.4,'#fff']]){ctx.strokeStyle=c;ctx.lineWidth=w;ctx.lineJoin='miter';for(const q of[b.pts,...b.br]){ctx.beginPath();q.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.stroke()}}}
+  for(const b of bolts){if(Math.floor(b.l*30)%3===0)continue;ctx.globalAlpha=b.a;for(const[w,c]of[[7,'rgba(150,185,255,.4)'],[3,'#ffe45c'],[1.4,'#fff']]){ctx.strokeStyle=c;ctx.lineWidth=w;ctx.lineJoin='miter';for(const q of[b.pts,...b.br]){ctx.beginPath();q.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.stroke()}}}
+  ctx.globalAlpha=1;
 }
 let trail=0;
 function mouseFx(dt){
   const sp=Math.hypot(mouse.vx,mouse.vy);mouse.still=sp>3?0:mouse.still+dt;
-  if(!mouse.near||mouse.inDock)return; trail+=sp*dt; const s=cfg.scene,x=mouse.x,y=mouse.y;
+  if(!mouse.near||mouse.inDock||veil<.6){trail=0;return} trail+=sp*dt; const s=cfg.scene,x=mouse.x,y=mouse.y;
   while(trail>11){trail-=11;const o={x:x+R(-4,4),y:y+R(-4,4),vx:R(-14,14),vy:R(-14,14),life:R(.4,.9)};
     if(s==='thunder'){const a=R(TAU),r=R(8,20);add({...o,x:x+Math.cos(a)*r,y:y+Math.sin(a)*r,c:pick(COL.thunder),life:.22,s:2})}
     else if(s==='fog')fogHoles.push({x,y,r:46,l:1.5});
@@ -398,7 +413,7 @@ function hit(x,y){
   for(const m of minis)if(Math.abs(x-m.x)<u*5&&y<m.y+2&&y>m.y-u*7)return m;
   for(const b of balls)if(Math.hypot(x-b.x,y-b.y+b.r)<b.r+3)return b;
   for(const p of props){const[w,h]=psize(p);if(Math.abs(x-p.x)<w*P*.42&&y<p.y&&y>p.y-h*P*.95)return p}
-  if(sunPos&&Math.hypot(x-sunPos[0],y-sunPos[1])<14&&(cfg.scene==='sunny'||cfg.scene==='night'))return{sun:1};
+  if(sunPos&&veil>.6&&Math.hypot(x-sunPos[0],y-sunPos[1])<14&&(cfg.scene==='sunny'||cfg.scene==='night'))return{sun:1};
   return null;
 }
 function clickSky(x,y){
@@ -433,7 +448,7 @@ function up(){
 function frame(dt){
   t+=dt;
   mouse.vx=lerp(mouse.vx,(mouse.x-mouse.px)/dt,.4);mouse.vy=lerp(mouse.vy,(mouse.y-mouse.py)/dt,.4);if(mouse.px<-900)mouse.vx=mouse.vy=0;mouse.px=mouse.x;mouse.py=mouse.y;
-  mouse.near=mouse.x>cvX&&mouse.x<cvX+cvW&&mouse.y>cfg.H-cfg.top-cfg.reach&&mouse.y<cfg.H;
+  mouse.near=mouse.x>cvX&&mouse.x<cvX+cvW&&mouse.y>cfg.H-cfg.top-reach()&&mouse.y<cfg.H;
   // 临界阻尼弹簧：起步和收尾都没有顿挫，也不会过冲
   {const w=21,to=mouse.inDock&&cfg.mag?1:0,e=hover-to,q=(hoverV+w*e)*dt,k=Math.exp(-w*dt);hoverV=(hoverV-w*q)*k;hover=to+(e+q)*k;
     if(!to&&hover<.0005&&Math.abs(hoverV)<.01)hover=hoverV=0}
@@ -447,7 +462,7 @@ function frame(dt){
   if(!!h!==!!hitNow){native?.postMessage({hit:!!h});cv.style.cursor=h?'grab':''}hitNow=h;
   if(h&&(h===crab||h.lead)&&!h.held){const s=Math.hypot(mouse.vx,mouse.vy);h.pet+=s*dt;if(h.pet>70){h.pet=0;h.happy=1;if(h.st!=='follow'){h.st='idle';h.tm=1.6}add({x:h.x+R(-10,10),y:h.y-U()*17*h.scale,vx:R(-8,8),vy:-R(20,36),life:1.3,k:'heart',c:'#ff7d8f'})}}
   if(!h||!('k'in h))lastP=null;else if(h!==lastP&&h.wv!==undefined){lastP=h;h.wv+=2.5}
-  mouseFx(dt);
+  setVeil(dt,mouse.inDock||!!h);mouseFx(dt);
   fit();ctx.setTransform(DPR,0,0,DPR,-cvX*DPR,0);ctx.clearRect(cvX,0,cvW,cfg.H);ctx.imageSmoothingEnabled=false;
   shake=Math.max(0,shake-dt*9);if(shake)ctx.translate(0,Math.sin(t*55)*shake*.4); // 顺滑地震一下；逐帧随机抖看起来像卡顿
   sky(dt);weather(dt);
@@ -462,7 +477,7 @@ let lastP=null,DPR=0,last=0;
 // 开销主要来自每一帧的上屏，而不是绘制，所以没人理它时要少出帧：先降到约 24 帧，45 秒后约 15 帧
 let fps=0,fpsN=0,fpsT=0,raf=0,nap=0,away=0;
 const wake=()=>{if(nap){clearTimeout(nap);nap=0}if(!raf)raf=requestAnimationFrame(loop)};
-const busy=()=>(mouse.near||mouse.inDock)&&mouse.still<.6||Math.abs(hoverV)>.01||geoMoving()||crab.air||crab.held||flash>0||t<hot||minis.some(m=>m.air||m.held)||balls.some(b=>b.held||Math.abs(b.vx)>30||b.vy);
+const busy=()=>(mouse.near||mouse.inDock)&&mouse.still<.6||Math.abs(hoverV)>.01||geoMoving()||crab.air||crab.held||flash>0||t<hot||Math.abs(veilTo-veil)>.04||minis.some(m=>m.air||m.held)||balls.some(b=>b.held||Math.abs(b.vx)>30||b.vy);
 function loop(n){
   raf=0;if(paused||!S){last=0;return} // 恢复时由 wake 重新启动
   const dt=last?clamp((n-last)/1000,.001,.04):.016;last=n;frame(dt);away=busy()||mouse.near?0:away+dt;
@@ -478,12 +493,12 @@ function fit(){
 }
 const geoMoving=()=>GK.some(q=>goal[q]!==undefined&&goal[q]!==cfg[q]);
 function build(){
-  S=SCENES[cfg.scene];P=cfg.u/2;ledge();parts=[];bolts=[];ripples=[];fogHoles=[];sunPos=null;gust=0;
+  S=SCENES[cfg.scene];P=cfg.u/2;ledge();parts=[];bolts=[];ripples=[];fogHoles=[];sunPos=null;gust=0;lively=4; // 刚换天气时先完整亮相几秒
   for(let i=0;i<N;i++)hs[i]=target(i)*(S.ground==='snow'?.75:1);
   props=S.props().map(([k,q,...a])=>({k,t:q,a,w:0,wv:R(3,7),cd:0,h:0,hv:0,x:tx(q),y:0}));
   balls=S.ball?[{k:S.ball,x:tx(.68),y:cfg.H-cfg.top-70,vx:R(-30,30),vy:0,rot:0,r:A(S.ball).width*P/2,e:S.ball==='snowball'?.3:.62}]:[];
   const base=cfg.H-cfg.top;
-  clouds=S.clouds?Array.from({length:S.clouds[3]},(_,i)=>({x:cfg.dockX+(i+.5)*cfg.dockW/S.clouds[3]+R(-12,12),y:base-104-R(0,22),base,v:R(3,8),z:R(.8,1.15),b:R(9),p:0})):[];
+  clouds=S.clouds?Array.from({length:S.clouds[3]},(_,i)=>({x:cfg.dockX+(i+.5)*cfg.dockW/S.clouds[3]+R(-12,12),y:base-sk()-R(0,U()*3),base,v:R(3,8),z:R(.8,1.15),b:R(9),p:0})):[];
   flies=cfg.scene==='night'?Array.from({length:9},(_,i)=>({x:tx(R()),y:base-30,hx:tx((i+.5)/9),b:R(TAU)})):[];
 }
 const GK=['dockX','dockW','top','tile'],goal={};let glide=false; // 程序坞自动弹出、收起时，地面跟着缓缓升降
@@ -491,8 +506,8 @@ window.Clawd={
   SCENES,cfg,crab,frame,
   config(o){o={...o};const c=Object.keys(o).some(k=>['scene','u','festive'].includes(k)&&o[k]!==cfg[k])||!S,sz=o.W!==undefined&&(o.W!==cfg.W||o.H!==cfg.H)||!S;
     if(S&&o.top!==undefined&&Math.abs(o.top-cfg.top)>20)glide=true;for(const q of GK)if(o[q]!==undefined){goal[q]=o[q];if(S)delete o[q]}Object.assign(cfg,o);if(sz)cvW=0;wake();if(!S||c){const first=!S;build();if(first){crab.x=tx(.5);crab.y=30;crab.air=true}else{hop(crab,220);crab.happy=1;burst(crab.x,crab.y-U()*6,26,COL[cfg.scene],140)}}},
-  mouse(x,y,d){mouse.x=x;mouse.y=y;mouse.inDock=!!d;if(d||y>cfg.H-cfg.top-cfg.reach&&x>cvX&&x<cvX+cvW||hover>0){mouse.still=0;wake()}}, down(x,y){down(x,y);wake()},up(){up();wake()},
-  pause(b){paused=b;if(!b)wake()}, wake, mini(){mini(crab.x,crab.y-20)}, state:()=>({fps,top:cfg.top,scene:cfg.scene,x:crab.x,y:crab.y,st:crab.st,parts:parts.length,hover,L,RR,t}),
+  mouse(x,y,d){mouse.x=x;mouse.y=y;mouse.inDock=!!d;if(d||y>cfg.H-cfg.top-reach()&&x>cvX&&x<cvX+cvW||hover>0){mouse.still=0;wake()}}, down(x,y){down(x,y);wake()},up(){up();wake()},
+  pause(b){paused=b;if(!b)wake()}, wake, mini(){mini(crab.x,crab.y-20)}, state:()=>({fps,top:cfg.top,scene:cfg.scene,x:crab.x,y:crab.y,st:crab.st,parts:parts.length,veil,hover,L,RR,t}),
 };
 wake();native?.postMessage({ready:true});
 })();
